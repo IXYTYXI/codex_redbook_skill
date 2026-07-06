@@ -1,0 +1,4 @@
+interface:
+  display_name: "XHS Scraper"
+  short_description: "Scrape Xiaohongshu into Feishu Base"
+  default_prompt: "Use $xhs-scraper to set up and run Xiaohongshu note scraping into Feishu."
