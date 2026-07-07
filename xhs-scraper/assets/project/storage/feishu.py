@@ -669,9 +669,7 @@ def note_type_label(note) -> str:
     raw_type = (getattr(note, "note_type", "") or "").strip().lower()
     if raw_type == "video" or getattr(note, "video_url", ""):
         return "视频作品"
-    if raw_type == "normal" or getattr(note, "image_urls", "") or getattr(note, "cover_url", ""):
-        return "图文作品"
-    return raw_type or "未知"
+    return "图文作品"
 
 
 def user_to_feishu_record(user) -> dict:

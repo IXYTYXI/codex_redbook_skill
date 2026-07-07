@@ -32,7 +32,7 @@ def cmd_check() -> int:
     import core.sign  # noqa: F401  (import-only; signing lands in Stage 1)
     import core.browser  # noqa: F401
     from scrapers.keyword import KeywordScraper  # noqa: F401
-    from scrapers.note import NoteScraper  # noqa: F401
+    from scrapers.note import NoteScraper, _extract_tags  # noqa: F401
     from scrapers.comment import CommentScraper  # noqa: F401
     from scrapers.user import UserScraper  # noqa: F401
 
@@ -54,6 +54,10 @@ def cmd_check() -> int:
     image_record = note_to_feishu_record(image_note)
     assert image_record["类型"] == "图文作品"
     assert image_record["原始类型"] == "normal"
+    assert note_type_label(NoteInfo(note_id="u1", note_type="unknown")) == "图文作品"
+    assert _extract_tags({"tag_list": [{"name": "护肤"}]}) == "护肤"
+    assert _extract_tags({"tagList": [{"tagName": "面霜"}]}) == "面霜"
+    assert _extract_tags({"desc": "今天分享 #敏感肌[话题]# #防晒#"}) == "敏感肌, 防晒"
     plain, attachments = feishu._split_attachment_fields(
         {"标题": "t", "封面附件": "/tmp/a.jpg", "图片附件": ["/tmp/b.jpg", {"file_token": "legacy"}]}
     )

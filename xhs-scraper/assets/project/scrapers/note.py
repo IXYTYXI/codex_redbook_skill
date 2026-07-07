@@ -5,6 +5,7 @@ XHS now server-side renders note detail into ``__INITIAL_STATE__`` (no
 Falls back to ``/api/sns/web/v1/feed`` interception for older page versions.
 """
 import asyncio
+import re
 import time
 from typing import Optional
 
@@ -12,6 +13,8 @@ from models.data import NoteInfo
 from scrapers.keyword import _to_int
 
 FEED_API = "/api/sns/web/v1/feed"
+
+TOPIC_RE = re.compile(r"#([^#\n\r]+?)(?:\[话题\])?#")
 
 _INTERACT_FROM_DOM_JS = """() => {
     const result = {};
@@ -159,9 +162,7 @@ class NoteScraper:
         if not cover_url and image_urls:
             cover_url = image_urls[0]
 
-        # Tags
-        tag_list = nc.get("tag_list") or []
-        tags = ", ".join(t.get("name", "") for t in tag_list if t.get("name"))
+        tags = _extract_tags(nc)
 
         # Create time
         ct = nc.get("time") or nc.get("create_time") or 0
@@ -193,3 +194,37 @@ class NoteScraper:
             ),
             tags=tags,
         )
+
+
+def _extract_tags(card: dict) -> str:
+    seen = set()
+    tags = []
+
+    def add(name):
+        if not isinstance(name, str):
+            return
+        clean = name.strip().lstrip("#").replace("[话题]", "").strip()
+        if clean and clean not in seen:
+            seen.add(clean)
+            tags.append(clean)
+
+    for key in ("tag_list", "tagList", "topic_list", "topicList"):
+        for item in card.get(key) or []:
+            if isinstance(item, dict):
+                add(item.get("name") or item.get("tag_name") or item.get("tagName") or item.get("title"))
+            elif isinstance(item, str):
+                add(item)
+
+    for container_key in ("note_topic", "noteTopic", "body_topic", "bodyTopic"):
+        container = card.get(container_key) or {}
+        if isinstance(container, dict):
+            for item in container.get("topics") or container.get("topic_list") or []:
+                if isinstance(item, dict):
+                    add(item.get("name") or item.get("title"))
+                elif isinstance(item, str):
+                    add(item)
+
+    for match in TOPIC_RE.finditer(card.get("desc", "") or ""):
+        add(match.group(1))
+
+    return ", ".join(tags)
