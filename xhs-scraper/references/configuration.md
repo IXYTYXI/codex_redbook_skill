@@ -60,11 +60,11 @@ Note fields include:
 
 - `笔记ID`, `作者`, `作者ID`, `标题`, `正文`
 - `笔记链接`, `封面`, `图片`, `视频`
-- `类型`, `原始类型`, `点赞数`, `收藏数`, `评论数`, `分享数`
+- `类型`, `点赞数`, `收藏数`, `评论数`, `分享数`
 - `发布时间`, `话题标签`, `搜索关键词`, `爬取时间`
 - `封面附件`, `视频附件`, `图片附件`
 
-`类型` is always normalized to one of the two supported business categories: `图文作品` or `视频作品`. `原始类型` preserves the Xiaohongshu API enum, commonly `normal` for non-video notes and `video` for video notes.
+`类型` is always normalized to one of the two supported business categories: `图文作品` or `视频作品`. Internally, Xiaohongshu API enums such as `normal` and `video` are used only as mapping inputs and are not written as separate output fields.
 
 `话题标签` is read from API tag/topic lists when present, and falls back to topics embedded in the note body, such as `#护肤[话题]#` or `#护肤#`.
 

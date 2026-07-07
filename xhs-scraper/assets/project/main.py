@@ -53,7 +53,7 @@ def cmd_check() -> int:
     assert note_type_label(image_note) == "图文作品"
     image_record = note_to_feishu_record(image_note)
     assert image_record["类型"] == "图文作品"
-    assert image_record["原始类型"] == "normal"
+    assert [k for k in image_record if k.endswith("类型")] == ["类型"]
     assert note_type_label(NoteInfo(note_id="u1", note_type="unknown")) == "图文作品"
     assert _extract_tags({"tag_list": [{"name": "护肤"}]}) == "护肤"
     assert _extract_tags({"tagList": [{"tagName": "面霜"}]}) == "面霜"
