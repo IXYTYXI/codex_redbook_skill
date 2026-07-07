@@ -1,8 +1,15 @@
+import json
 import httpx
 import os
+import shutil
+import subprocess
 import zlib
-from typing import List
+from typing import Any, List
 from config.settings import (
+    FEISHU_AUTH_MODE,
+    FEISHU_LARKCLI_AS,
+    FEISHU_BASE_NAME,
+    FEISHU_FOLDER_TOKEN,
     FEISHU_APP_ID,
     FEISHU_APP_SECRET,
     FEISHU_APP_TOKEN,
@@ -29,10 +36,18 @@ class FeishuBitable:
         self.app_secret = app_secret or FEISHU_APP_SECRET
         self.app_token = app_token or FEISHU_APP_TOKEN
         self.table_id = table_id or FEISHU_TABLE_ID
+        self.auth_mode = FEISHU_AUTH_MODE
+        self.larkcli_as = FEISHU_LARKCLI_AS or "user"
         self._tenant_token: str = ""
         self._client = httpx.Client(timeout=30.0)
 
+    @property
+    def use_lark_cli(self) -> bool:
+        return self.auth_mode in ("lark-cli", "lark_cli", "codex")
+
     def _get_tenant_token(self) -> str:
+        if self.use_lark_cli:
+            raise RuntimeError("Tenant token is not available in lark-cli auth mode.")
         if self._tenant_token:
             return self._tenant_token
         url = f"{FEISHU_API_BASE}/auth/v3/tenant_access_token/internal"
@@ -53,7 +68,116 @@ class FeishuBitable:
             "Content-Type": "application/json; charset=utf-8",
         }
 
+    def _run_base_cli(self, command: str, *args: str) -> dict:
+        if not shutil.which("lark-cli"):
+            raise RuntimeError(
+                "FEISHU_AUTH_MODE=lark-cli but lark-cli was not found. "
+                "Install/configure lark-cli or set FEISHU_AUTH_MODE=app-secret."
+            )
+        env = os.environ.copy()
+        env["LARKSUITE_CLI_NO_UPDATE_NOTIFIER"] = "1"
+        env["LARKSUITE_CLI_NO_SKILLS_NOTIFIER"] = "1"
+        cmd = ["lark-cli", "base", command, "--as", self.larkcli_as, *args]
+        proc = subprocess.run(cmd, text=True, capture_output=True, env=env)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()
+            raise RuntimeError(f"lark-cli base {command} failed: {detail}")
+        try:
+            return json.loads(proc.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(
+                f"lark-cli base {command} returned non-JSON output: {proc.stdout[:500]}"
+            ) from exc
+
+    def _find_value(self, obj: Any, keys: set[str]) -> str:
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                if key in keys and isinstance(value, str) and value:
+                    return value
+            for value in obj.values():
+                found = self._find_value(value, keys)
+                if found:
+                    return found
+        elif isinstance(obj, list):
+            for item in obj:
+                found = self._find_value(item, keys)
+                if found:
+                    return found
+        return ""
+
+    def _collect_dicts_with_name(self, obj: Any) -> list[dict]:
+        out = []
+        if isinstance(obj, dict):
+            if any(k in obj for k in ("name", "field_name", "table_id")):
+                out.append(obj)
+            for value in obj.values():
+                out.extend(self._collect_dicts_with_name(value))
+        elif isinstance(obj, list):
+            for item in obj:
+                out.extend(self._collect_dicts_with_name(item))
+        return out
+
+    def _field_to_cli_json(self, field: dict) -> dict:
+        name = field.get("name") or field.get("field_name")
+        typ = field.get("type")
+        if typ == 2:
+            return {"name": name, "type": "number"}
+        if typ == 15:
+            return {"name": name, "type": "text", "style": {"type": "url"}}
+        if typ == 17:
+            return {"name": name, "type": "attachment"}
+        if isinstance(typ, str):
+            converted = dict(field)
+            converted["name"] = name
+            converted.pop("field_name", None)
+            return converted
+        return {"name": name, "type": "text"}
+
+    def _lark_cli_fields_for_table(self, name: str) -> list[dict]:
+        if name == "小红书笔记":
+            return [self._field_to_cli_json(f) for f in self.note_fields()]
+        if name == "小红书评论":
+            return [self._field_to_cli_json(f) for f in self.comment_fields()]
+        if name == "小红书用户":
+            return [self._field_to_cli_json(f) for f in self.user_fields()]
+        return []
+
+    def _ensure_lark_cli_base(self, first_table_name: str = "小红书笔记") -> None:
+        if self.app_token:
+            return
+        args = [
+            "--name",
+            FEISHU_BASE_NAME,
+            "--time-zone",
+            "Asia/Shanghai",
+            "--table-name",
+            first_table_name,
+            "--fields",
+            json.dumps(self._lark_cli_fields_for_table(first_table_name), ensure_ascii=False),
+        ]
+        if FEISHU_FOLDER_TOKEN:
+            args.extend(["--folder-token", FEISHU_FOLDER_TOKEN])
+        data = self._run_base_cli("+base-create", *args)
+        self.app_token = self._find_value(
+            data, {"base_token", "created_base_token", "app_token", "bitable_token", "token"}
+        )
+        if not self.app_token:
+            raise RuntimeError(f"Failed to read created Base token from lark-cli output: {data}")
+        print(f"[Feishu] Created Base '{FEISHU_BASE_NAME}' with token: {self.app_token}")
+
     def list_tables(self) -> list:
+        if self.use_lark_cli:
+            self._ensure_lark_cli_base()
+            data = self._run_base_cli(
+                "+table-list", "--base-token", self.app_token, "--limit", "100"
+            )
+            tables = []
+            for item in self._collect_dicts_with_name(data):
+                table_id = item.get("table_id") or item.get("id")
+                name = item.get("name") or item.get("table_name")
+                if table_id and name:
+                    tables.append({"table_id": table_id, "name": name})
+            return tables
         url = f"{FEISHU_API_BASE}/bitable/v1/apps/{self.app_token}/tables"
         resp = self._client.get(url, headers=self._headers())
         data = resp.json()
@@ -70,6 +194,26 @@ class FeishuBitable:
         return ""
 
     def create_table(self, name: str) -> str:
+        if self.use_lark_cli:
+            if not self.app_token:
+                self._ensure_lark_cli_base(name)
+                existing = self.find_table_by_name(name)
+                if existing:
+                    return existing
+            fields = self._lark_cli_fields_for_table(name)
+            args = ["--base-token", self.app_token, "--name", name]
+            if fields:
+                args.extend(["--fields", json.dumps(fields, ensure_ascii=False)])
+            data = self._run_base_cli("+table-create", *args)
+            table_id = self._find_value(data, {"table_id", "created_table_id", "id"})
+            if not table_id:
+                existing = self.find_table_by_name(name)
+                if existing:
+                    table_id = existing
+            if not table_id:
+                raise RuntimeError(f"Failed to create table '{name}': {data}")
+            print(f"[Feishu] Created table '{name}' with ID: {table_id}")
+            return table_id
         url = f"{FEISHU_API_BASE}/bitable/v1/apps/{self.app_token}/tables"
         resp = self._client.post(
             url, headers=self._headers(), json={"table": {"name": name}}
@@ -96,6 +240,23 @@ class FeishuBitable:
 
     def list_fields(self, table_id: str = "") -> List[str]:
         tid = table_id or self.table_id
+        if self.use_lark_cli:
+            self._ensure_lark_cli_base()
+            data = self._run_base_cli(
+                "+field-list",
+                "--base-token",
+                self.app_token,
+                "--table-id",
+                tid,
+                "--limit",
+                "200",
+            )
+            fields = []
+            for item in self._collect_dicts_with_name(data):
+                name = item.get("name") or item.get("field_name")
+                if name:
+                    fields.append(name)
+            return fields
         url = f"{FEISHU_API_BASE}/bitable/v1/apps/{self.app_token}/tables/{tid}/fields"
         resp = self._client.get(url, headers=self._headers())
         data = resp.json()
@@ -111,6 +272,22 @@ class FeishuBitable:
         if not missing:
             return
         print(f"[Feishu] Adding {len(missing)} missing field(s) to table {tid}")
+        if self.use_lark_cli:
+            for f in missing:
+                payload = self._field_to_cli_json(f)
+                try:
+                    self._run_base_cli(
+                        "+field-create",
+                        "--base-token",
+                        self.app_token,
+                        "--table-id",
+                        tid,
+                        "--json",
+                        json.dumps(payload, ensure_ascii=False),
+                    )
+                except RuntimeError as exc:
+                    print(f"[Feishu] Add field '{payload.get('name')}' error: {exc}")
+            return
         for f in missing:
             url = f"{FEISHU_API_BASE}/bitable/v1/apps/{self.app_token}/tables/{tid}/fields"
             resp = self._client.post(url, headers=self._headers(), json=f)
@@ -120,6 +297,8 @@ class FeishuBitable:
 
     def write_records(self, records: List[dict], table_id: str = "") -> int:
         tid = table_id or self.table_id
+        if self.use_lark_cli:
+            return self._write_records_lark_cli(records, tid)
         total_written = 0
         for i in range(0, len(records), 500):
             batch = records[i : i + 500]
@@ -139,8 +318,72 @@ class FeishuBitable:
         print(f"[Feishu] Written {total_written}/{len(records)} records to table {tid}")
         return total_written
 
-    def setup_note_table(self, table_id: str = "") -> None:
-        fields = [
+    def _write_records_lark_cli(self, records: List[dict], table_id: str) -> int:
+        if not records:
+            return 0
+        self._ensure_lark_cli_base()
+        ignored = {"封面附件", "视频附件", "图片附件"}
+        fields = []
+        for record in records:
+            for key, value in record.items():
+                if key in ignored:
+                    continue
+                if key not in fields and not isinstance(value, list):
+                    fields.append(key)
+        total_written = 0
+        for i in range(0, len(records), 200):
+            batch = records[i : i + 200]
+            rows = []
+            for record in batch:
+                row = []
+                for field in fields:
+                    row.append(self._to_lark_cli_cell(record.get(field)))
+                rows.append(row)
+            payload = {"fields": fields, "rows": rows}
+            try:
+                data = self._run_base_cli(
+                    "+record-batch-create",
+                    "--base-token",
+                    self.app_token,
+                    "--table-id",
+                    table_id,
+                    "--json",
+                    json.dumps(payload, ensure_ascii=False),
+                )
+            except RuntimeError as exc:
+                print(f"[Feishu] Batch write error (batch {i // 200 + 1}): {exc}")
+                continue
+            record_ids = self._extract_record_ids(data)
+            total_written += len(record_ids) or len(batch)
+        print(f"[Feishu] Written {total_written}/{len(records)} records to table {table_id}")
+        return total_written
+
+    def _to_lark_cli_cell(self, value: Any) -> Any:
+        if value in ("", [], {}):
+            return None
+        if isinstance(value, dict):
+            if "link" in value:
+                return value.get("link") or None
+            return json.dumps(value, ensure_ascii=False)
+        return value
+
+    def _extract_record_ids(self, obj: Any) -> list[str]:
+        ids = []
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                if key in ("record_id", "id") and isinstance(value, str) and value.startswith("rec"):
+                    ids.append(value)
+                elif key == "record_id_list" and isinstance(value, list):
+                    ids.extend([v for v in value if isinstance(v, str)])
+                else:
+                    ids.extend(self._extract_record_ids(value))
+        elif isinstance(obj, list):
+            for item in obj:
+                ids.extend(self._extract_record_ids(item))
+        return ids
+
+    def note_fields(self) -> list[dict]:
+        return [
             {"field_name": "笔记ID", "type": 1},
             {"field_name": "作者", "type": 1},
             {"field_name": "作者ID", "type": 1},
@@ -163,10 +406,12 @@ class FeishuBitable:
             {"field_name": "视频附件", "type": 17},
             {"field_name": "图片附件", "type": 17},
         ]
-        self.add_fields(fields, table_id)
 
-    def setup_user_table(self, table_id: str = "") -> None:
-        fields = [
+    def setup_note_table(self, table_id: str = "") -> None:
+        self.add_fields(self.note_fields(), table_id)
+
+    def user_fields(self) -> list[dict]:
+        return [
             {"field_name": "用户ID", "type": 1},
             {"field_name": "昵称", "type": 1},
             {"field_name": "简介", "type": 1},
@@ -176,10 +421,12 @@ class FeishuBitable:
             {"field_name": "笔记数", "type": 2},
             {"field_name": "主页链接", "type": 15},
         ]
-        self.add_fields(fields, table_id)
 
-    def setup_comment_table(self, table_id: str = "") -> None:
-        fields = [
+    def setup_user_table(self, table_id: str = "") -> None:
+        self.add_fields(self.user_fields(), table_id)
+
+    def comment_fields(self) -> list[dict]:
+        return [
             {"field_name": "评论ID", "type": 1},
             {"field_name": "笔记ID", "type": 1},
             {"field_name": "父评论ID", "type": 1},
@@ -194,9 +441,14 @@ class FeishuBitable:
             {"field_name": "搜索关键词", "type": 1},
             {"field_name": "爬取时间", "type": 1},
         ]
-        self.add_fields(fields, table_id)
+
+    def setup_comment_table(self, table_id: str = "") -> None:
+        self.add_fields(self.comment_fields(), table_id)
 
     def upload_file(self, file_path: str, parent_type: str = "bitable_image") -> str:
+        if self.use_lark_cli:
+            print("[Feishu] Media attachment upload is skipped in lark-cli auth mode.")
+            return ""
         file_size = os.path.getsize(file_path)
         file_name = os.path.basename(file_path)
         token = self._get_tenant_token()

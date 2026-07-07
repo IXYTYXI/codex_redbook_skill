@@ -12,6 +12,10 @@ except Exception:
 
 
 # --- Feishu (reused from douyin-scraper, our own code) ---
+FEISHU_AUTH_MODE = os.getenv("FEISHU_AUTH_MODE", "lark-cli").lower()
+FEISHU_LARKCLI_AS = os.getenv("FEISHU_LARKCLI_AS", "user")
+FEISHU_BASE_NAME = os.getenv("FEISHU_BASE_NAME", "小红书采集数据")
+FEISHU_FOLDER_TOKEN = os.getenv("FEISHU_FOLDER_TOKEN", "")
 FEISHU_APP_ID = os.getenv("FEISHU_APP_ID", "")
 FEISHU_APP_SECRET = os.getenv("FEISHU_APP_SECRET", "")
 FEISHU_APP_TOKEN = os.getenv("FEISHU_APP_TOKEN", "")

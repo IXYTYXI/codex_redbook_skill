@@ -31,7 +31,7 @@ Use this skill to help users run the bundled Xiaohongshu scraper project safely 
 |---|---|
 | "Install/setup this skill" | Read `references/setup.md`, copy `assets/project`, install dependencies, run `python main.py check`. |
 | "Log in / cookie expired" | Use `python main.py login`; keep cookies local and ignored. |
-| "Scrape keyword to Feishu" | Read configuration, ensure Feishu app credentials, run `python main.py scrape-all -k "<keyword>" -n <count>`. |
+| "Scrape keyword to Feishu" | Read configuration, prefer Codex/lark-cli auth, run `python main.py scrape-all -k "<keyword>" -n <count>`. |
 | "Only search notes/users" | Use `python main.py search` or `python main.py search-user`; do not require Feishu config. |
 | "Customize fields/tables" | Update dataclasses, scraper parse logic, table setup, and record mapping together. See `references/configuration.md`. |
 | "Debug empty output" | Check login, keyword, browser visibility, `REQUEST_DELAY`, and response interception. See `references/operations.md`. |
@@ -43,3 +43,7 @@ Use this skill to help users run the bundled Xiaohongshu scraper project safely 
 - `references/configuration.md` - environment variables, Feishu fields, table sync, and secrets handling.
 - `references/operations.md` - command reference, troubleshooting, and adaptation notes.
 - `scripts/verify_xhs_skill.py` - offline packaging validation.
+
+## Feishu Output Preference
+
+For Codex distribution, prefer `FEISHU_AUTH_MODE=lark-cli`. This lets the project use the app/user identity already configured behind Codex via `lark-cli` to create or write Feishu Base data. Only ask users for `FEISHU_APP_ID` and `FEISHU_APP_SECRET` when they are running outside Codex or without `lark-cli`.

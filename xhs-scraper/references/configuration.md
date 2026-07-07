@@ -8,9 +8,13 @@ Create `.env` from `.env.example` inside the copied project.
 |---|---|---|
 | `XHS_COOKIE` | login alternative | Prefer `python main.py login`; never paste this in chat or commits. |
 | `XHS_KEYWORD` | optional | Default keyword for `scrape-all` when `-k` is omitted. |
-| `FEISHU_APP_ID` | Feishu output | Feishu self-built app ID. |
-| `FEISHU_APP_SECRET` | Feishu output | Secret; never print or commit. |
-| `FEISHU_APP_TOKEN` | Feishu output | Base app token. Empty means local summary only. |
+| `FEISHU_AUTH_MODE` | Feishu output | Default `lark-cli` for Codex distribution. Use `app-secret` only outside Codex/lark-cli. |
+| `FEISHU_LARKCLI_AS` | Feishu output | `user` by default. Use `bot` only when the user explicitly wants app identity. |
+| `FEISHU_BASE_NAME` | Feishu output | Base name to create when `FEISHU_APP_TOKEN` is empty in lark-cli mode. |
+| `FEISHU_FOLDER_TOKEN` | optional | Folder token for auto-created Base files. |
+| `FEISHU_APP_TOKEN` | Feishu output | Existing Base token. Empty means lark-cli mode can create a new Base. |
+| `FEISHU_APP_ID` | legacy fallback | Feishu self-built app ID for `FEISHU_AUTH_MODE=app-secret`. |
+| `FEISHU_APP_SECRET` | legacy fallback | Secret for `FEISHU_AUTH_MODE=app-secret`; never print or commit. |
 | `NOTE_TABLE_ID` | optional | Reuse a specific note table. Empty means find/create by name. |
 | `USER_TABLE_ID` | optional | Reserved for user table workflows. |
 | `COMMENT_TABLE_ID` | optional | Reuse a specific comment table. Empty means find/create by name when comments are enabled. |
@@ -27,7 +31,17 @@ Create `.env` from `.env.example` inside the copied project.
 
 ## Feishu Requirements
 
-The Feishu app needs access to the target Base:
+For Codex users, keep `FEISHU_AUTH_MODE=lark-cli`. The scraper calls `lark-cli base +...` commands, so it uses the app/user identity already configured behind Codex. This means ordinary users do not need to receive or paste `FEISHU_APP_ID` / `FEISHU_APP_SECRET`.
+
+In lark-cli mode:
+
+- If `FEISHU_APP_TOKEN` is set, the scraper writes to that existing Base.
+- If `FEISHU_APP_TOKEN` is empty, the scraper creates a Base named `FEISHU_BASE_NAME`.
+- If `FEISHU_FOLDER_TOKEN` is set, the auto-created Base is placed in that folder.
+- Note and comment tables are created or reused by name.
+- Media attachment fields are skipped in lark-cli mode; note URLs, cover URLs, image URL text, video URLs, metrics, and comments are still written.
+
+For legacy `app-secret` mode, the Feishu app needs access to the target Base:
 
 - Bitable/Base read-write permission
 - Drive/media upload permission if using attachments

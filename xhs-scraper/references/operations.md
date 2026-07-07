@@ -20,10 +20,10 @@ python main.py scrape-all -k "美食" -n 20
 1. `python main.py check`
 2. `python main.py login`
 3. `python main.py search "<keyword>" -n 3`
-4. Configure Feishu only after search works.
+4. Confirm Feishu output mode. In Codex, keep `FEISHU_AUTH_MODE=lark-cli`; set `FEISHU_APP_TOKEN` only when writing to an existing Base.
 5. `python main.py scrape-all -k "<keyword>" -n <count>`
 
-Use small counts first. Increase gradually after login, table creation, and media upload are verified.
+Use small counts first. Increase gradually after login, table creation, and Base writes are verified.
 
 ## How It Works
 
@@ -34,7 +34,7 @@ Important flow details:
 - Search results provide per-note `xsec_token`.
 - Detail pages use SSR `window.__INITIAL_STATE__`, with API and DOM fallbacks.
 - Comments include first-level comments and optional sub-comments.
-- Media downloads to `downloads/`, uploads to Feishu, then temporary files are cleaned.
+- Media downloads to `downloads/`. In `app-secret` mode, media can be uploaded as Base attachments. In `lark-cli` mode, attachment upload is skipped and URL/text fields are written.
 
 ## Empty Results
 
@@ -60,17 +60,26 @@ The project should fail fast when login is missing. If a user is on a server wit
 
 Common causes:
 
-- App ID/secret mismatch
-- App not authorized for Base
+- `lark-cli` is not installed or not authenticated
+- Current `lark-cli` identity cannot access the target Base or folder
+- App ID/secret mismatch when using legacy `FEISHU_AUTH_MODE=app-secret`
+- App not authorized for Base in legacy app-secret mode
 - Missing Drive/media scopes for attachments
 - Existing table has incompatible field types
 - Upload file too large or URL blocked
 
 For old tables with wrong field types, create a new Base/table rather than trying to mutate field types in place.
 
+In Codex distribution, prefer this recovery order:
+
+1. Run `lark-cli auth status --json --verify`.
+2. If using an existing Base, confirm `FEISHU_APP_TOKEN` is a Base token and the current user/app can edit it.
+3. If creating a new Base, confirm `FEISHU_FOLDER_TOKEN` is empty or points to a folder the current user/app can write to.
+4. If `lark-cli` auth is impossible, switch to `FEISHU_AUTH_MODE=app-secret` and fill legacy credentials locally.
+
 ## Live Scraping Safety
 
 - Confirm the user wants to run live scraping before opening browser windows or collecting data.
 - Keep counts small for tests.
 - Do not expose cookies, app secrets, tokens, or downloaded media in chat.
-- Prefer local summary mode when Feishu credentials are not configured.
+- Prefer lark-cli Base output in Codex. Use local summary only when Base writing is intentionally disabled or unavailable.

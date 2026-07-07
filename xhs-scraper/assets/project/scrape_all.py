@@ -13,7 +13,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from config.settings import REQUEST_DELAY, XHS_KEYWORD
+from config.settings import FEISHU_AUTH_MODE, REQUEST_DELAY, XHS_KEYWORD
 from core.browser import XhsBrowser
 from scrapers.keyword import KeywordScraper
 from scrapers.note import NoteScraper
@@ -117,7 +117,7 @@ async def main(keyword: str = "", max_notes: int = 0):
 
     # Step 4: Download media + upload to Feishu
     print(f"\n=== Step 4: Write to Feishu ===")
-    if not APP_TOKEN:
+    if not APP_TOKEN and FEISHU_AUTH_MODE not in ("lark-cli", "lark_cli", "codex"):
         print("  FEISHU_APP_TOKEN not set — writing to local summary instead.")
         _print_summary(notes, all_comments)
         return

@@ -288,44 +288,59 @@ Desc:      分享日常护肤心得
 
 ## 写入飞书多维表格
 
-如果你想把采集的数据自动写入飞书多维表格，需要额外配置。
+如果在 Codex 中使用本 skill，默认不需要给每个使用者分发飞书 App ID 和 App Secret。项目会通过 `lark-cli` 使用 Codex 背后已经配置好的飞书应用和当前用户身份来创建或写入多维表格。
 
-### 第 1 步：创建飞书应用
+### Codex 推荐方式
+
+在 `.env` 中保持：
+
+```
+FEISHU_AUTH_MODE=lark-cli
+FEISHU_LARKCLI_AS=user
+FEISHU_BASE_NAME=小红书采集数据
+```
+
+如果要写入已有多维表格，额外填写：
+
+```
+FEISHU_APP_TOKEN=你的多维表格Base Token
+```
+
+如果要让 Codex 自动创建多维表格，可以留空 `FEISHU_APP_TOKEN`。如需创建到指定云盘文件夹，填写：
+
+```
+FEISHU_FOLDER_TOKEN=目标云盘文件夹Token
+```
+
+工具会自动创建或复用以下数据表，并补齐字段：
+
+- **小红书笔记**
+- **小红书评论**
+
+### 非 Codex 环境备用方式
+
+只有在没有 `lark-cli` 或脱离 Codex 运行时，才使用旧的 App Secret 方式：
 
 1. 打开 https://open.feishu.cn/app ，登录你的飞书账号
-2. 点「创建自建应用」
-3. 在应用的「权限管理」中，添加以下权限：
-   - `bitable:app` — 多维表格
-   - `drive:drive` — 云文档（用于上传图片/视频附件）
-4. 记下 **App ID** 和 **App Secret**
+2. 创建自建应用并开通多维表格写入权限
+3. 把应用添加到目标 Base 或授权访问目标 Base
+4. 在 `.env` 中设置：
 
-### 第 2 步：创建多维表格
+```
+FEISHU_AUTH_MODE=app-secret
+FEISHU_APP_ID=你的App ID
+FEISHU_APP_SECRET=你的App Secret
+FEISHU_APP_TOKEN=你的多维表格Base Token
+```
 
-1. 在飞书中创建一个多维表格
-2. 创建两个数据表：
-   - **笔记表** — 用来存笔记数据
-   - **评论表** — 用来存评论数据
-3. 不需要手动建字段，工具会自动写入
-4. 记下多维表格的 **App Token**（在表格 URL 中，`/base/` 后面那串字符）
-5. 记下两个数据表的 **Table ID**（点表名旁边的 `⋮` → 「复制链接」，URL 中 `table=` 后面的值）
-
-### 第 3 步：配置环境变量
+### 配置环境变量
 
 在 `multi_get_redbook_skill` 文件夹中，复制 `.env.example` 为 `.env`：
 ```
 copy .env.example .env
 ```
 
-用记事本打开 `.env`，填入你的信息：
-```
-FEISHU_APP_ID=你的App ID
-FEISHU_APP_SECRET=你的App Secret
-FEISHU_APP_TOKEN=你的多维表格App Token
-NOTE_TABLE_ID=笔记表的Table ID
-COMMENT_TABLE_ID=评论表的Table ID
-```
-
-保存后，运行 `scrape-all` 时数据就会自动写入飞书了。
+保存后，运行 `scrape-all` 时数据就会自动写入飞书。Codex/lark-cli 模式会写入文本、数字、链接和评论数据；媒体附件上传仅在 `app-secret` 模式下启用。
 
 ---
 
@@ -348,9 +363,10 @@ COMMENT_TABLE_ID=评论表的Table ID
 
 ### Q: 飞书写入报错
 **A**: 检查以下几点：
-1. App ID / App Secret 是否正确
-2. 飞书应用是否已发布（不是草稿状态）
-3. 多维表格是否已给你的飞书应用授权（在表格设置 → 自动化 → API 访问中添加应用）
+1. Codex 环境里 `lark-cli auth status --json --verify` 是否正常
+2. 当前用户或应用是否能编辑目标 Base 或目标云盘文件夹
+3. `FEISHU_APP_TOKEN` 是否真的是 Base Token；如果留空，确认 `FEISHU_FOLDER_TOKEN` 可写
+4. 只有在 `FEISHU_AUTH_MODE=app-secret` 时，才检查 App ID / App Secret 和应用发布状态
 
 ### Q: 可以定时自动采集吗？
 **A**: 可以配合 Multica 的 Autopilot 功能实现定时触发，但需要确保 cookie 不过期。建议配合桌面 runtime 使用，过期时会自动弹窗让你重新扫码。

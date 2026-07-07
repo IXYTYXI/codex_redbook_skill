@@ -24,6 +24,8 @@ Use $xhs-scraper to set up and run Xiaohongshu scraping into Feishu Base.
 
 The skill contains setup, configuration, operation, and troubleshooting references, plus a runnable scraper project under `xhs-scraper/assets/project/`.
 
+By default the bundled project uses `FEISHU_AUTH_MODE=lark-cli`, so Codex can create or write Feishu Base data through the app/user identity already configured behind `lark-cli`. Users only need legacy `FEISHU_APP_ID` and `FEISHU_APP_SECRET` when running outside Codex or without `lark-cli`.
+
 ## Verify
 
 ```bash

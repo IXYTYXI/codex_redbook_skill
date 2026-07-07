@@ -22,6 +22,7 @@ def cmd_check() -> int:
     from models.data import NoteInfo, XhsUserInfo, CommentInfo
     from core.datefilter import date_bounds, in_date_range
     from storage.feishu import (
+        FeishuBitable,
         note_to_feishu_record,
         user_to_feishu_record,
         comment_to_feishu_record,
@@ -41,6 +42,11 @@ def cmd_check() -> int:
     assert note_to_feishu_record(note)["标题"] == "t"
     assert user_to_feishu_record(user)["用户ID"] == "u1"
     assert comment_to_feishu_record(comment)["评论ID"] == "c1"
+    feishu = FeishuBitable()
+    assert feishu._field_to_cli_json({"field_name": "标题", "type": 1})["type"] == "text"
+    assert feishu._field_to_cli_json({"field_name": "点赞数", "type": 2})["type"] == "number"
+    assert feishu._to_lark_cli_cell({"link": "https://example.com", "text": "link"}) == "https://example.com"
+    feishu.close()
 
     s, e = date_bounds("2025-01-01", "2025-06-01")
     assert s is not None and e is not None and s < e
