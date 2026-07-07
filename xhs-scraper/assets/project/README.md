@@ -1,4 +1,4 @@
-# multi_get_redbook_skill (xhs-scraper)
+# codex_redbook_skill (xhs-scraper)
 
 Self-built Multica skill to scrape Xiaohongshu (小红书 / RED) — note search, author
 profile, note details, comments — and write to Feishu bitable. Mirrors the existing

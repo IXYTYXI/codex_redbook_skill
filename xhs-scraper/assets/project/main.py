@@ -23,6 +23,7 @@ def cmd_check() -> int:
     from core.datefilter import date_bounds, in_date_range
     from storage.feishu import (
         FeishuBitable,
+        note_type_label,
         note_to_feishu_record,
         user_to_feishu_record,
         comment_to_feishu_record,
@@ -46,6 +47,18 @@ def cmd_check() -> int:
     assert feishu._field_to_cli_json({"field_name": "标题", "type": 1})["type"] == "text"
     assert feishu._field_to_cli_json({"field_name": "点赞数", "type": 2})["type"] == "number"
     assert feishu._to_lark_cli_cell({"link": "https://example.com", "text": "link"}) == "https://example.com"
+    video_note = NoteInfo(note_id="v1", note_type="video", video_url="https://example.com/v.mp4")
+    image_note = NoteInfo(note_id="i1", note_type="normal", image_urls="https://example.com/i.jpg")
+    assert note_type_label(video_note) == "视频作品"
+    assert note_type_label(image_note) == "图文作品"
+    image_record = note_to_feishu_record(image_note)
+    assert image_record["类型"] == "图文作品"
+    assert image_record["原始类型"] == "normal"
+    plain, attachments = feishu._split_attachment_fields(
+        {"标题": "t", "封面附件": "/tmp/a.jpg", "图片附件": ["/tmp/b.jpg", {"file_token": "legacy"}]}
+    )
+    assert "封面附件" not in plain
+    assert attachments == {"封面附件": ["/tmp/a.jpg"], "图片附件": ["/tmp/b.jpg"]}
     feishu.close()
 
     s, e = date_bounds("2025-01-01", "2025-06-01")

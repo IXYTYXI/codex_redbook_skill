@@ -18,6 +18,9 @@ from config.settings import (
 )
 
 
+ATTACHMENT_FIELDS = {"封面附件", "视频附件", "图片附件"}
+
+
 class FeishuBitable:
     """Write data to Feishu multidimensional tables (Bitable).
 
@@ -40,6 +43,7 @@ class FeishuBitable:
         self.larkcli_as = FEISHU_LARKCLI_AS or "user"
         self._tenant_token: str = ""
         self._client = httpx.Client(timeout=30.0)
+        self._field_id_cache: dict[tuple[str, str], str] = {}
 
     @property
     def use_lark_cli(self) -> bool:
@@ -241,22 +245,7 @@ class FeishuBitable:
     def list_fields(self, table_id: str = "") -> List[str]:
         tid = table_id or self.table_id
         if self.use_lark_cli:
-            self._ensure_lark_cli_base()
-            data = self._run_base_cli(
-                "+field-list",
-                "--base-token",
-                self.app_token,
-                "--table-id",
-                tid,
-                "--limit",
-                "200",
-            )
-            fields = []
-            for item in self._collect_dicts_with_name(data):
-                name = item.get("name") or item.get("field_name")
-                if name:
-                    fields.append(name)
-            return fields
+            return [f["name"] for f in self._list_field_metadata_lark_cli(tid) if f.get("name")]
         url = f"{FEISHU_API_BASE}/bitable/v1/apps/{self.app_token}/tables/{tid}/fields"
         resp = self._client.get(url, headers=self._headers())
         data = resp.json()
@@ -322,23 +311,24 @@ class FeishuBitable:
         if not records:
             return 0
         self._ensure_lark_cli_base()
-        ignored = {"封面附件", "视频附件", "图片附件"}
         fields = []
         for record in records:
-            for key, value in record.items():
-                if key in ignored:
-                    continue
+            plain, _attachments = self._split_attachment_fields(record)
+            for key, value in plain.items():
                 if key not in fields and not isinstance(value, list):
                     fields.append(key)
         total_written = 0
         for i in range(0, len(records), 200):
             batch = records[i : i + 200]
             rows = []
+            attachments_by_row = []
             for record in batch:
+                plain, attachments = self._split_attachment_fields(record)
                 row = []
                 for field in fields:
-                    row.append(self._to_lark_cli_cell(record.get(field)))
+                    row.append(self._to_lark_cli_cell(plain.get(field)))
                 rows.append(row)
+                attachments_by_row.append(attachments)
             payload = {"fields": fields, "rows": rows}
             try:
                 data = self._run_base_cli(
@@ -354,9 +344,125 @@ class FeishuBitable:
                 print(f"[Feishu] Batch write error (batch {i // 200 + 1}): {exc}")
                 continue
             record_ids = self._extract_record_ids(data)
+            self._upload_batch_attachments(table_id, record_ids, attachments_by_row)
             total_written += len(record_ids) or len(batch)
         print(f"[Feishu] Written {total_written}/{len(records)} records to table {table_id}")
         return total_written
+
+    def _split_attachment_fields(self, record: dict) -> tuple[dict, dict[str, list[str]]]:
+        plain = {}
+        attachments = {}
+        for key, value in record.items():
+            if key in ATTACHMENT_FIELDS:
+                paths = self._normalize_attachment_paths(value)
+                if paths:
+                    attachments[key] = paths
+            else:
+                plain[key] = value
+        return plain, attachments
+
+    def _normalize_attachment_paths(self, value: Any) -> list[str]:
+        if value in ("", None, [], {}):
+            return []
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, dict):
+            for key in ("file_path", "local_path", "path"):
+                path = value.get(key)
+                if isinstance(path, str) and path:
+                    return [path]
+            return []
+        if isinstance(value, list):
+            paths = []
+            for item in value:
+                paths.extend(self._normalize_attachment_paths(item))
+            return paths
+        return []
+
+    def _upload_batch_attachments(
+        self,
+        table_id: str,
+        record_ids: list[str],
+        attachments_by_row: list[dict[str, list[str]]],
+    ) -> None:
+        if not any(attachments_by_row):
+            return
+        if len(record_ids) < len(attachments_by_row):
+            print("[Feishu] Attachment upload skipped: lark-cli did not return enough record IDs.")
+            return
+        for record_id, attachments in zip(record_ids, attachments_by_row):
+            for field_name, paths in attachments.items():
+                self._upload_record_attachments(table_id, record_id, field_name, paths)
+
+    def _upload_record_attachments(
+        self, table_id: str, record_id: str, field_name: str, file_paths: list[str]
+    ) -> None:
+        field_id = self._field_id_for_name(table_id, field_name)
+        existing_paths = []
+        for file_path in file_paths:
+            if os.path.exists(file_path):
+                existing_paths.append(file_path)
+            else:
+                print(f"[Feishu] Attachment file not found, skipped: {file_path}")
+        for i in range(0, len(existing_paths), 50):
+            chunk = existing_paths[i : i + 50]
+            args = [
+                "--base-token",
+                self.app_token,
+                "--table-id",
+                table_id,
+                "--record-id",
+                record_id,
+                "--field-id",
+                field_id,
+            ]
+            for file_path in chunk:
+                args.extend(["--file", self._path_for_lark_cli(file_path)])
+            try:
+                self._run_base_cli("+record-upload-attachment", *args)
+                print(
+                    f"[Feishu] Uploaded {len(chunk)} attachment(s) to {field_name} for {record_id}"
+                )
+            except RuntimeError as exc:
+                print(f"[Feishu] Attachment upload error ({record_id}/{field_name}): {exc}")
+
+    def _path_for_lark_cli(self, file_path: str) -> str:
+        if not os.path.isabs(file_path):
+            return file_path
+        rel = os.path.relpath(file_path, os.getcwd())
+        if rel != os.pardir and not rel.startswith(os.pardir + os.sep):
+            return rel
+        return file_path
+
+    def _field_id_for_name(self, table_id: str, field_name: str) -> str:
+        cache_key = (table_id, field_name)
+        if cache_key in self._field_id_cache:
+            return self._field_id_cache[cache_key]
+        for field in self._list_field_metadata_lark_cli(table_id):
+            if field.get("name") == field_name and field.get("field_id"):
+                self._field_id_cache[cache_key] = field["field_id"]
+                return field["field_id"]
+        self._field_id_cache[cache_key] = field_name
+        return field_name
+
+    def _list_field_metadata_lark_cli(self, table_id: str) -> list[dict[str, str]]:
+        self._ensure_lark_cli_base()
+        data = self._run_base_cli(
+            "+field-list",
+            "--base-token",
+            self.app_token,
+            "--table-id",
+            table_id,
+            "--limit",
+            "200",
+        )
+        fields = []
+        for item in self._collect_dicts_with_name(data):
+            name = item.get("name") or item.get("field_name")
+            field_id = item.get("field_id") or item.get("id")
+            if name:
+                fields.append({"name": name, "field_id": field_id or ""})
+        return fields
 
     def _to_lark_cli_cell(self, value: Any) -> Any:
         if value in ("", [], {}):
@@ -394,6 +500,7 @@ class FeishuBitable:
             {"field_name": "图片", "type": 1},
             {"field_name": "视频", "type": 15},
             {"field_name": "类型", "type": 1},
+            {"field_name": "原始类型", "type": 1},
             {"field_name": "点赞数", "type": 2},
             {"field_name": "收藏数", "type": 2},
             {"field_name": "评论数", "type": 2},
@@ -447,7 +554,7 @@ class FeishuBitable:
 
     def upload_file(self, file_path: str, parent_type: str = "bitable_image") -> str:
         if self.use_lark_cli:
-            print("[Feishu] Media attachment upload is skipped in lark-cli auth mode.")
+            print("[Feishu] lark-cli mode uploads attachments after Base records are created.")
             return ""
         file_size = os.path.getsize(file_path)
         file_name = os.path.basename(file_path)
@@ -547,7 +654,8 @@ def note_to_feishu_record(note) -> dict:
         "封面": {"link": note.cover_url, "text": "封面"} if note.cover_url else "",
         "图片": note.image_urls or "",
         "视频": {"link": note.video_url, "text": "播放视频"} if note.video_url else "",
-        "类型": note.note_type,
+        "类型": note_type_label(note),
+        "原始类型": note.note_type,
         "点赞数": note.liked_count,
         "收藏数": note.collected_count,
         "评论数": note.comment_count,
@@ -555,6 +663,15 @@ def note_to_feishu_record(note) -> dict:
         "发布时间": note.create_time,
         "话题标签": note.tags,
     }
+
+
+def note_type_label(note) -> str:
+    raw_type = (getattr(note, "note_type", "") or "").strip().lower()
+    if raw_type == "video" or getattr(note, "video_url", ""):
+        return "视频作品"
+    if raw_type == "normal" or getattr(note, "image_urls", "") or getattr(note, "cover_url", ""):
+        return "图文作品"
+    return raw_type or "未知"
 
 
 def user_to_feishu_record(user) -> dict:

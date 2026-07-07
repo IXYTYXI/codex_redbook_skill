@@ -129,8 +129,10 @@ async def main(keyword: str = "", max_notes: int = 0):
     if not SKIP_COMMENTS and all_comments:
         comment_tid = feishu.ensure_table(COMMENT_TABLE_ID, "小红书评论", feishu.setup_comment_table)
 
-    # Download and upload media if not skipped
-    note_media_tokens = {}
+    # Download media. In app-secret mode files are uploaded first and record fields
+    # receive file tokens; in lark-cli mode local paths are attached after records exist.
+    note_media_assets = {}
+    should_cleanup_downloads = False
     if not SKIP_MEDIA and note_tid:
         print(f"\n  --- Downloading & uploading media for {len(notes)} notes ---")
         for i, note in enumerate(notes):
@@ -139,26 +141,36 @@ async def main(keyword: str = "", max_notes: int = 0):
                 continue
             print(f"  [{i+1}/{len(notes)}] {note.note_id} downloading media...")
             paths = download_note_media(note)
-            tokens = {"cover": "", "video": "", "images": []}
+            should_cleanup_downloads = True
+            assets = {"cover": "", "video": "", "images": []}
+            if feishu.use_lark_cli:
+                assets["cover"] = paths["cover"] or ""
+                assets["video"] = paths["video"] or ""
+                assets["images"] = paths.get("images", [])
+                print(
+                    f"    → media downloaded: cover={'yes' if assets['cover'] else 'no'} "
+                    f"video={'yes' if assets['video'] else 'no'} images={len(assets['images'])}"
+                )
+                note_media_assets[note.note_id] = assets
+                continue
             if paths["cover"]:
                 ft = feishu.upload_file(paths["cover"])
                 if ft:
-                    tokens["cover"] = ft
+                    assets["cover"] = ft
                     print(f"    → cover uploaded")
             if paths["video"]:
                 ft = feishu.upload_file(paths["video"])
                 if ft:
-                    tokens["video"] = ft
+                    assets["video"] = ft
                     print(f"    → video uploaded")
             for img_path in paths.get("images", []):
                 ft = feishu.upload_file(img_path)
                 if ft:
-                    tokens["images"].append(ft)
-            if tokens["images"]:
-                print(f"    → {len(tokens['images'])} images uploaded")
-            note_media_tokens[note.note_id] = tokens
-        cleanup_downloads()
-        print(f"  Media done: {len(note_media_tokens)} notes with media")
+                    assets["images"].append(ft)
+            if assets["images"]:
+                print(f"    → {len(assets['images'])} images uploaded")
+            note_media_assets[note.note_id] = assets
+        print(f"  Media done: {len(note_media_assets)} notes with media")
     elif SKIP_MEDIA:
         print("  Media download skipped (SKIP_MEDIA set)")
 
@@ -167,15 +179,19 @@ async def main(keyword: str = "", max_notes: int = 0):
         for j, r in enumerate(note_records):
             r["搜索关键词"] = kw
             r["爬取时间"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            mt = note_media_tokens.get(notes[j].note_id, {})
+            mt = note_media_assets.get(notes[j].note_id, {})
             if mt.get("cover"):
-                r["封面附件"] = [{"file_token": mt["cover"]}]
+                r["封面附件"] = mt["cover"] if feishu.use_lark_cli else [{"file_token": mt["cover"]}]
             if mt.get("video"):
-                r["视频附件"] = [{"file_token": mt["video"]}]
+                r["视频附件"] = mt["video"] if feishu.use_lark_cli else [{"file_token": mt["video"]}]
             if mt.get("images"):
-                r["图片附件"] = [{"file_token": ft} for ft in mt["images"]]
+                r["图片附件"] = mt["images"] if feishu.use_lark_cli else [
+                    {"file_token": ft} for ft in mt["images"]
+                ]
         written = feishu.write_records(note_records, note_tid)
         print(f"  Written {written}/{len(note_records)} note records")
+        if should_cleanup_downloads:
+            cleanup_downloads()
 
     if comment_tid and all_comments:
         comment_records = [comment_to_feishu_record(c) for c in all_comments]

@@ -34,7 +34,7 @@ Important flow details:
 - Search results provide per-note `xsec_token`.
 - Detail pages use SSR `window.__INITIAL_STATE__`, with API and DOM fallbacks.
 - Comments include first-level comments and optional sub-comments.
-- Media downloads to `downloads/`. In `app-secret` mode, media can be uploaded as Base attachments. In `lark-cli` mode, attachment upload is skipped and URL/text fields are written.
+- Media downloads to `downloads/`. In `lark-cli` mode, records are created first, then cover/image/video files are uploaded into Base attachment fields. In `app-secret` mode, files are uploaded to Drive media first and written by file token.
 
 ## Empty Results
 

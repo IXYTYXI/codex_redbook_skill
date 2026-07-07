@@ -56,15 +56,15 @@
 
 在命令提示符中输入：
 ```
-git clone https://github.com/IXYTYXI/multi_get_redbook_skill
-cd multi_get_redbook_skill
+git clone https://github.com/IXYTYXI/codex_redbook_skill
+cd codex_redbook_skill/xhs-scraper/assets/project
 ```
 
 > 如果没有 git，也可以直接在浏览器打开上面的链接，点绿色的 `Code` → `Download ZIP`，解压后进入文件夹。
 
 ### 第 4 步：安装依赖
 
-在命令提示符中（确保在 `multi_get_redbook_skill` 文件夹里），输入：
+在命令提示符中（确保在 `codex_redbook_skill/xhs-scraper/assets/project` 文件夹里），输入：
 ```
 pip install -r requirements.txt
 playwright install chromium
@@ -125,7 +125,7 @@ keyword='美食'  got 10 notes
 ```
 
 每条结果包含：
-- **类型**：`normal`（图文）或 `video`（视频）
+- **原始类型**：小红书接口返回的 `normal`（非视频普通笔记，通常按图文作品处理）或 `video`（视频）
 - **标题**
 - **作者**
 - **点赞数、收藏数、评论数**
@@ -335,12 +335,12 @@ FEISHU_APP_TOKEN=你的多维表格Base Token
 
 ### 配置环境变量
 
-在 `multi_get_redbook_skill` 文件夹中，复制 `.env.example` 为 `.env`：
+在项目文件夹中，复制 `.env.example` 为 `.env`：
 ```
 copy .env.example .env
 ```
 
-保存后，运行 `scrape-all` 时数据就会自动写入飞书。Codex/lark-cli 模式会写入文本、数字、链接和评论数据；媒体附件上传仅在 `app-secret` 模式下启用。
+保存后，运行 `scrape-all` 时数据就会自动写入飞书。Codex/lark-cli 模式会写入文本、数字、链接、评论数据，并把下载到本地的封面、图片、视频上传到多维表格附件字段。
 
 ---
 

@@ -10,7 +10,7 @@ class NoteInfo:
     note_id: str = ""
     xsec_token: str = ""
     xsec_source: str = ""
-    note_type: str = ""  # "normal" (图文) | "video"
+    note_type: str = ""  # Raw XHS type, commonly "normal" (non-video) or "video".
     title: str = ""
     desc: str = ""
     author_nickname: str = ""

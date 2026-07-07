@@ -39,7 +39,7 @@ In lark-cli mode:
 - If `FEISHU_APP_TOKEN` is empty, the scraper creates a Base named `FEISHU_BASE_NAME`.
 - If `FEISHU_FOLDER_TOKEN` is set, the auto-created Base is placed in that folder.
 - Note and comment tables are created or reused by name.
-- Media attachment fields are skipped in lark-cli mode; note URLs, cover URLs, image URL text, video URLs, metrics, and comments are still written.
+- Media is downloaded locally first, then uploaded into Base attachment fields with `lark-cli base +record-upload-attachment`.
 
 For legacy `app-secret` mode, the Feishu app needs access to the target Base:
 
@@ -60,9 +60,11 @@ Note fields include:
 
 - `笔记ID`, `作者`, `作者ID`, `标题`, `正文`
 - `笔记链接`, `封面`, `图片`, `视频`
-- `类型`, `点赞数`, `收藏数`, `评论数`, `分享数`
+- `类型`, `原始类型`, `点赞数`, `收藏数`, `评论数`, `分享数`
 - `发布时间`, `话题标签`, `搜索关键词`, `爬取时间`
 - `封面附件`, `视频附件`, `图片附件`
+
+`类型` is normalized for end users as `图文作品` or `视频作品`. `原始类型` preserves the Xiaohongshu API enum, commonly `normal` for non-video notes and `video` for video notes.
 
 Comment fields include:
 
