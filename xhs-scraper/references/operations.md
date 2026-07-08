@@ -21,7 +21,8 @@ python main.py scrape-all -k "美食" -n 20
 2. `python main.py login`
 3. `python main.py search "<keyword>" -n 3`
 4. Confirm Feishu output mode. In Codex, keep `FEISHU_AUTH_MODE=lark-cli`; set `FEISHU_APP_TOKEN` only when writing to an existing Base.
-5. `python main.py scrape-all -k "<keyword>" -n <count>`
+5. Read `references/feishu-permissions.md` and run `python main.py feishu-check`. Stop and ask the user to open missing scopes, re-authorize, or grant Base/folder edit access if any check fails.
+6. `python main.py scrape-all -k "<keyword>" -n <count>`
 
 Use small counts first. Increase gradually after login, table creation, and Base writes are verified.
 

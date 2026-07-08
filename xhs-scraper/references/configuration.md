@@ -33,6 +33,8 @@ Create `.env` from `.env.example` inside the copied project.
 
 For Codex users, keep `FEISHU_AUTH_MODE=lark-cli`. The scraper calls `lark-cli base +...` commands, so it uses the app/user identity already configured behind Codex. This means ordinary users do not need to receive or paste `FEISHU_APP_ID` / `FEISHU_APP_SECRET`.
 
+Before running a Feishu write, always read and follow `references/feishu-permissions.md`. Codex should check auth status, enabled scopes, target Base/folder access, and attachment upload capability first. If any check fails, stop and tell the user exactly which permission to open or which resource access to grant.
+
 In lark-cli mode:
 
 - If `FEISHU_APP_TOKEN` is set, the scraper writes to that existing Base.

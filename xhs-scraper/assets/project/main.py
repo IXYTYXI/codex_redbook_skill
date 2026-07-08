@@ -12,9 +12,176 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+REQUIRED_FEISHU_SCOPES = {
+    "base:app:create",
+    "base:app:read",
+    "base:app:update",
+    "base:table:read",
+    "base:table:create",
+    "base:table:delete",
+    "base:field:read",
+    "base:field:create",
+    "base:record:create",
+    "base:record:read",
+    "base:record:update",
+    "drive:file:upload",
+    "drive:drive.metadata:readonly",
+    "offline_access",
+}
+
+
+def _missing_required_feishu_scopes(scopes) -> list[str]:
+    return sorted(REQUIRED_FEISHU_SCOPES - set(scopes or []))
+
+
+def _run_lark_cli_json(args: list[str]) -> tuple[bool, dict, str]:
+    env = os.environ.copy()
+    env["LARKSUITE_CLI_NO_UPDATE_NOTIFIER"] = "1"
+    env["LARKSUITE_CLI_NO_SKILLS_NOTIFIER"] = "1"
+    proc = subprocess.run(
+        ["lark-cli", *args],
+        text=True,
+        capture_output=True,
+        env=env,
+    )
+    raw = (proc.stdout or proc.stderr or "").strip()
+    try:
+        data = json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        data = {}
+    return proc.returncode == 0, data, raw
+
+
+def cmd_feishu_check() -> int:
+    from config.settings import (
+        FEISHU_APP_TOKEN,
+        FEISHU_AUTH_MODE,
+        FEISHU_BASE_NAME,
+        FEISHU_FOLDER_TOKEN,
+        FEISHU_LARKCLI_AS,
+    )
+
+    if FEISHU_AUTH_MODE not in ("lark-cli", "lark_cli", "codex"):
+        print("Feishu preflight is only automated for FEISHU_AUTH_MODE=lark-cli.")
+        print("For app-secret mode, manually verify Base read/write and Drive media upload scopes.")
+        return 0
+
+    failures = []
+    if not shutil.which("lark-cli"):
+        failures.append("lark-cli is not installed or not on PATH.")
+        return _print_feishu_check_result(failures)
+
+    ok, status, raw = _run_lark_cli_json(["auth", "status", "--json", "--verify"])
+    if not ok:
+        failures.append(f"lark-cli user auth check failed: {raw[:500]}")
+    else:
+        user = (status.get("identities") or {}).get("user") or {}
+        if not status.get("verified") or not user.get("available"):
+            failures.append("lark-cli user identity is not verified. Run lark-cli auth login.")
+
+    ok, scopes_data, raw = _run_lark_cli_json(["auth", "scopes", "--json"])
+    if not ok:
+        failures.append(f"Failed to query Feishu app/user scopes: {raw[:500]}")
+    else:
+        scopes = scopes_data.get("userScopes") or []
+        missing = _missing_required_feishu_scopes(scopes)
+        if missing:
+            failures.append(
+                "Missing Feishu scopes: "
+                + ", ".join(missing)
+                + ". Enable them in Feishu developer console, then re-authorize the user."
+            )
+
+    if FEISHU_APP_TOKEN:
+        ok, _data, raw = _run_lark_cli_json(
+            [
+                "base",
+                "+table-list",
+                "--as",
+                FEISHU_LARKCLI_AS or "user",
+                "--base-token",
+                FEISHU_APP_TOKEN,
+                "--limit",
+                "1",
+                "--json",
+            ]
+        )
+        if not ok:
+            failures.append(
+                "Cannot access the configured FEISHU_APP_TOKEN Base. "
+                "Grant edit access to the current user/app or use another Base token. "
+                f"Detail: {raw[:500]}"
+            )
+    else:
+        args = [
+            "base",
+            "+base-create",
+            "--as",
+            FEISHU_LARKCLI_AS or "user",
+            "--dry-run",
+            "--name",
+            FEISHU_BASE_NAME,
+            "--time-zone",
+            "Asia/Shanghai",
+            "--json",
+        ]
+        if FEISHU_FOLDER_TOKEN:
+            args.extend(["--folder-token", FEISHU_FOLDER_TOKEN])
+        ok, _data, raw = _run_lark_cli_json(args)
+        if not ok:
+            failures.append(f"Base create dry-run failed: {raw[:500]}")
+        elif FEISHU_FOLDER_TOKEN:
+            print(
+                "Note: FEISHU_FOLDER_TOKEN is set; the current user must have create permission "
+                "in that folder."
+            )
+
+    attachment_probe = "requirements.txt"
+    ok, _data, raw = _run_lark_cli_json(
+        [
+            "base",
+            "+record-upload-attachment",
+            "--as",
+            FEISHU_LARKCLI_AS or "user",
+            "--dry-run",
+            "--base-token",
+            "dummy_base",
+            "--table-id",
+            "tbl_dummy",
+            "--record-id",
+            "rec_dummy",
+            "--field-id",
+            "fld_dummy",
+            "--file",
+            attachment_probe,
+            "--json",
+        ]
+    )
+    if not ok:
+        failures.append(
+            "Attachment upload dry-run failed. Ensure drive:file:upload is enabled. "
+            f"Detail: {raw[:500]}"
+        )
+
+    return _print_feishu_check_result(failures)
+
+
+def _print_feishu_check_result(failures: list[str]) -> int:
+    if failures:
+        print("Feishu preflight FAILED:")
+        for item in failures:
+            print(f"- {item}")
+        print("\nFix the listed permissions/access, then rerun: python main.py feishu-check")
+        return 1
+    print("Feishu preflight OK: lark-cli auth, required scopes, Base access/create path, and attachment upload dry-run passed.")
+    return 0
 
 
 def cmd_check() -> int:
@@ -58,6 +225,11 @@ def cmd_check() -> int:
     assert _extract_tags({"tag_list": [{"name": "护肤"}]}) == "护肤"
     assert _extract_tags({"tagList": [{"tagName": "面霜"}]}) == "面霜"
     assert _extract_tags({"desc": "今天分享 #敏感肌[话题]# #防晒#"}) == "敏感肌, 防晒"
+    assert "base:record:create" in REQUIRED_FEISHU_SCOPES
+    assert "drive:file:upload" in REQUIRED_FEISHU_SCOPES
+    assert _missing_required_feishu_scopes({"base:record:create"}) == sorted(
+        REQUIRED_FEISHU_SCOPES - {"base:record:create"}
+    )
     plain, attachments = feishu._split_attachment_fields(
         {"标题": "t", "封面附件": "/tmp/a.jpg", "图片附件": ["/tmp/b.jpg", {"file_token": "legacy"}]}
     )
@@ -344,6 +516,8 @@ def main() -> int:
     p_all.add_argument("--keyword", "-k", default="")
     p_all.add_argument("-n", "--max-notes", type=int, default=0, dest="n")
 
+    sub.add_parser("feishu-check", help="preflight Feishu lark-cli scopes and Base/media access")
+
     args = parser.parse_args()
 
     if args.command == "check":
@@ -362,6 +536,8 @@ def main() -> int:
         return cmd_search_user(args.keyword, args.n)
     if args.command == "scrape-all":
         return cmd_scrape_all(args.keyword, args.n)
+    if args.command == "feishu-check":
+        return cmd_feishu_check()
     parser.print_help()
     return 0
 

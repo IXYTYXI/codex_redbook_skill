@@ -1,5 +1,7 @@
 # Setup and Distribution
 
+Current skill version: `v0.1.4`
+
 ## Package Layout
 
 This Codex skill is self-contained:
